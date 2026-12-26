@@ -168,22 +168,9 @@ export async function buildPois(scene: THREE.Scene, tex: Textures) {
   }
   car.add(carInner);
 
-  // водительская сторона — +z (к игроку); панель, открывающаяся в финале
+  // водительская сторона — +z (к игроку); точка двери (красная панель убрана)
   door = new THREE.Group();
   door.position.set(-0.92, 0.62, 1.12);
-  const doorPanel = new THREE.Mesh(
-    new THREE.BoxGeometry(1.15, 0.72, 0.05),
-    new THREE.MeshPhysicalMaterial({
-      color: 0x7a1016,
-      metalness: 0.7,
-      roughness: 0.35,
-      clearcoat: 0.8,
-      clearcoatRoughness: 0.1,
-    }),
-  );
-  doorPanel.position.set(0.56, 0, 0);
-  doorPanel.castShadow = true;
-  door.add(doorPanel);
   car.add(door);
 
   for (let i = -2.1; i <= 2.1; i += 0.6) colliders.push({ x: POI.car.x + i * 0.55, z: POI.car.z - i * 0.066, r: 1.05 });
