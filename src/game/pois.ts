@@ -1,5 +1,8 @@
 // Сюжетные локации: машина, лагерь, колодец, сторожка, вышка, метки на тропе.
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
+import ferrariUrl from "../assets/ferrari.glb?url";
 import type { Textures } from "./textures";
 import { heightAt, POI, TRAIL } from "./terrain";
 import type { Collider } from "./chunks";
@@ -14,9 +17,28 @@ export type Item = {
   taken?: boolean;
 };
 
-export type World = ReturnType<typeof buildPois>;
+export type World = Awaited<ReturnType<typeof buildPois>>;
 
-export function buildPois(scene: THREE.Scene, tex: Textures) {
+/** Загружает Ferrari (официальный демо-ассет three.js) */
+async function loadFerrari(): Promise<THREE.Object3D> {
+  const dracoLoader = new DRACOLoader();
+  dracoLoader.setDecoderPath(new URL("draco/", document.baseURI).toString());
+  const loader = new GLTFLoader();
+  loader.setDRACOLoader(dracoLoader);
+  return new Promise((resolve, reject) => {
+    loader.load(
+      ferrariUrl,
+      (gltf) => {
+        dracoLoader.dispose();
+        resolve(gltf.scene.children[0]);
+      },
+      undefined,
+      reject,
+    );
+  });
+}
+
+export async function buildPois(scene: THREE.Scene, tex: Textures) {
   const colliders: Collider[] = [];
   const items: Item[] = [];
   const std = (color: number, rough = 0.9, metal = 0, map?: THREE.Texture) =>
@@ -85,62 +107,86 @@ export function buildPois(scene: THREE.Scene, tex: Textures) {
   // ---------- машина ----------
   const car = place(POI.car);
   car.rotation.y = 0.12;
-  const paint = std(0x222c36, 0.32, 0.65);
-  const profile = new THREE.Shape();
-  profile.moveTo(-2.15, 0.45);
-  profile.lineTo(-2.12, 0.98);
-  profile.lineTo(-1.45, 1.04);
-  profile.lineTo(-0.95, 1.55);
-  profile.quadraticCurveTo(0, 1.68, 0.55, 1.52);
-  profile.lineTo(1.15, 1.02);
-  profile.lineTo(2.05, 0.86);
-  profile.lineTo(2.17, 0.45);
-  profile.closePath();
-  const body = new THREE.ExtrudeGeometry(profile, {
-    depth: 1.62,
-    bevelEnabled: true,
-    bevelSize: 0.08,
-    bevelThickness: 0.09,
-    bevelSegments: 2,
-  }).translate(0, 0, -0.81);
-  mesh(body, paint, car);
-  const glass = std(0x05070a, 0.04, 0.9);
-  for (const side of [-0.905, 0.905]) {
-    const w1 = new THREE.Shape();
-    w1.moveTo(-1.28, 1.07);
-    w1.lineTo(-0.9, 1.46);
-    w1.lineTo(-0.3, 1.52);
-    w1.lineTo(-0.3, 1.07);
-    w1.closePath();
-    const w2 = new THREE.Shape();
-    w2.moveTo(-0.2, 1.07);
-    w2.lineTo(-0.2, 1.52);
-    w2.lineTo(0.45, 1.44);
-    w2.lineTo(0.95, 1.07);
-    w2.closePath();
-    for (const s of [w1, w2]) {
-      const m = mesh(new THREE.ShapeGeometry(s), glass, car, 0, 0, side + Math.sign(side) * 0.004, false);
-      (m.material as THREE.Material).side = THREE.DoubleSide;
-    }
+  let door = new THREE.Group();
+  let headMat = new THREE.MeshBasicMaterial({ color: 0x222018 });
+  let tailMat = new THREE.MeshBasicMaterial({ color: 0x220504 });
+  const carInner = new THREE.Group();
+  try {
+    const ferrari = await loadFerrari();
+    const bodyPaint = new THREE.MeshPhysicalMaterial({
+      color: 0x7a1016,
+      metalness: 0.85,
+      roughness: 0.3,
+      clearcoat: 1,
+      clearcoatRoughness: 0.05,
+    });
+    const details = new THREE.MeshStandardMaterial({ color: 0x9fa4ab, metalness: 1, roughness: 0.35 });
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0x0a0d11,
+      metalness: 0.9,
+      roughness: 0.08,
+      transparent: true,
+      opacity: 0.72,
+    });
+    const set = (name: string, mat: THREE.Material) => {
+      const o = ferrari.getObjectByName(name);
+      if (o && "material" in o) (o as THREE.Mesh).material = mat;
+    };
+    set("body", bodyPaint);
+    set("rim_fl", details);
+    set("rim_fr", details);
+    set("rim_rl", details);
+    set("rim_rr", details);
+    set("trim", details);
+    set("glass", glassMat);
+    headMat = new THREE.MeshBasicMaterial({ color: 0x222018 });
+    tailMat = new THREE.MeshBasicMaterial({ color: 0x220504 });
+    set("lights", headMat);
+    set("brakes", tailMat);
+    set("lights_red", tailMat);
+    ferrari.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+    // нос — -x, водительская сторона (+z) к игроку
+    ferrari.rotation.y = Math.PI / 2;
+    carInner.add(ferrari);
+  } catch (err) {
+    console.error("Ferrari model failed to load", err);
+    const paint = std(0x222c36, 0.32, 0.65);
+    mesh(box(1.62, 0.55, 2.2), paint, carInner, 0, 0.7, 0);
+    mesh(box(1.9, 0.45, 1.62), std(0x05070a, 0.04, 0.9), carInner, 0, 0.92, 0);
+    for (const x of [-1.25, 1.25])
+      for (const z of [-0.7, 0.7]) {
+        mesh(cyl(0.38, 0.38, 0.28, 12), dark, carInner, x, 0.38, z).rotation.z = Math.PI / 2;
+        mesh(cyl(0.2, 0.2, 0.3, 10), std(0x777777, 0.4, 0.9), carInner, x, 0.38, z).rotation.z = Math.PI / 2;
+      }
+    mesh(box(0.05, 0.14, 0.34), headMat, carInner, -1.1, 0.72, 0.55, false);
+    mesh(box(0.05, 0.14, 0.3), tailMat, carInner, 1.1, 0.8, 0.55, false);
   }
-  for (const x of [-1.4, 1.42])
-    for (const z of [-0.86, 0.86]) {
-      mesh(cyl(0.38, 0.38, 0.28, 18), dark, car, x, 0.38, z).rotation.x = Math.PI / 2;
-      mesh(cyl(0.2, 0.2, 0.3, 12), std(0x777777, 0.4, 0.9), car, x, 0.38, z).rotation.x = Math.PI / 2;
-    }
-  const headMat = new THREE.MeshBasicMaterial({ color: 0x222018 });
-  const tailMat = new THREE.MeshBasicMaterial({ color: 0x220504 });
-  for (const z of [-0.55, 0.55]) {
-    mesh(box(0.05, 0.14, 0.34), headMat, car, 2.24, 0.72, z, false);
-    mesh(box(0.05, 0.14, 0.3), tailMat, car, -2.22, 0.8, z, false);
-  }
-  // водительская дверь (открывается в финале)
-  const door = new THREE.Group();
-  door.position.set(0.95, 0, 0.92);
-  mesh(box(1.1, 0.6, 0.07), paint, door, -0.55, 0.75, 0);
-  mesh(box(0.9, 0.42, 0.03), glass, door, -0.62, 1.27, 0);
+  car.add(carInner);
+
+  // водительская сторона — +z (к игроку); панель, открывающаяся в финале
+  door = new THREE.Group();
+  door.position.set(-0.92, 0.62, 1.12);
+  const doorPanel = new THREE.Mesh(
+    new THREE.BoxGeometry(1.15, 0.72, 0.05),
+    new THREE.MeshPhysicalMaterial({
+      color: 0x7a1016,
+      metalness: 0.7,
+      roughness: 0.35,
+      clearcoat: 0.8,
+      clearcoatRoughness: 0.1,
+    }),
+  );
+  doorPanel.position.set(0.56, 0, 0);
+  doorPanel.castShadow = true;
+  door.add(doorPanel);
   car.add(door);
-  for (let i = -1.8; i <= 1.8; i += 0.6) colliders.push({ x: POI.car.x + i, z: POI.car.z - i * 0.12, r: 0.98 });
+
+  for (let i = -2.1; i <= 2.1; i += 0.6) colliders.push({ x: POI.car.x + i * 0.55, z: POI.car.z - i * 0.066, r: 1.05 });
   items.push({
     id: "car",
     kind: "car",
