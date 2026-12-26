@@ -65,7 +65,7 @@ export class Body {
         m.metalness = 0;
       }
     });
-    // подгоняем рост под 1.8 м по костям
+    // подгоняем рост под 1.6 м по костям
     const head = this.bones.head.getWorldPosition(new THREE.Vector3()).y;
     const toe = this.bones.toe_L.getWorldPosition(new THREE.Vector3()).y;
     const s = 1.6 / Math.max(0.1, head - toe);
@@ -86,10 +86,11 @@ export class Body {
   /**
    * @param speed скорость игрока, м/с
    * @param firstPerson скрывать ли голову
-   * @param hand мировая позиция, куда тянется правая кисть
-   * @param pointAt точка, в сторону которой направлена кисть
+   * @param palm мировая точка центра рукояти фонарика (центр цилиндра)
+   * @param wrist мировая цель для кисти (чуть сзади рукояти)
+   * @param dir направление фонарика (мировые координаты)
    */
-  update(dt: number, speed: number, firstPerson: boolean, lookAround: boolean, hand: THREE.Vector3, pointAt: THREE.Vector3) {
+  update(dt: number, speed: number, firstPerson: boolean, lookAround: boolean, palm: THREE.Vector3, wrist: THREE.Vector3, dir: THREE.Vector3) {
     if (!this.mixer) return;
     const moving = Math.min(1, speed / 1.2);
     const k = 1 - Math.exp(-dt * 6);
@@ -109,18 +110,18 @@ export class Body {
     // двухзвенная IK для правой руки
     const upper = b.upperarm_R;
     const fore = b.forearm_R;
-    const palm = b.hand_R;
-    if (!upper || !fore || !palm) return;
+    const palmBone = b.hand_R;
+    if (!upper || !fore || !palmBone) return;
     const sh = upper.getWorldPosition(new THREE.Vector3());
     const el = fore.getWorldPosition(new THREE.Vector3());
-    const wr = palm.getWorldPosition(new THREE.Vector3());
+    const wr = palmBone.getWorldPosition(new THREE.Vector3());
     const l1 = sh.distanceTo(el);
     const l2 = el.distanceTo(wr);
-    const toT = hand.clone().sub(sh);
+    const toT = wrist.clone().sub(sh);
     const d = THREE.MathUtils.clamp(toT.length(), Math.abs(l1 - l2) + 0.01, l1 + l2 - 0.005);
     toT.normalize();
     const cos = (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d);
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.root.quaternion).negate();
+    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(this.root.quaternion);
     const pole = new THREE.Vector3(0, -1, 0).addScaledVector(right, 0.7).normalize();
     pole.addScaledVector(toT, -pole.dot(toT)).normalize();
     const elbow = sh
@@ -128,21 +129,29 @@ export class Body {
       .addScaledVector(toT, l1 * cos)
       .addScaledVector(pole, l1 * Math.sqrt(Math.max(0, 1 - cos * cos)));
     aim(upper, fore, elbow);
-    aim(fore, palm, hand);
-    if (b.middle_01_R) aim(palm, b.middle_01_R, pointAt);
-    // пальцы обхватывают рукоять
-    for (const f of ["index", "middle", "ring", "pinky"])
+    aim(fore, palmBone, wrist);
+    // кисть: направлена пальцами вдоль фонарика
+    const tip = palm.clone().addScaledVector(dir, 0.6);
+    if (b.middle_01_R) aim(palmBone, b.middle_01_R, tip);
+    // пальцы обхватывают рукоять: каждый сегмент тянемся к оси фонарика
+    for (const f of ["index", "middle", "ring", "pinky"]) {
       for (let i = 1; i <= 3; i++) {
         const bone = b[`${f}_0${i}_R`];
         const next = b[`${f}_0${i + 1}_R`];
         if (!bone || !next) continue;
-        const p = bone.getWorldPosition(new THREE.Vector3());
-        const along = pointAt.clone().sub(hand).normalize();
-        const curl = along
-          .multiplyScalar(i === 1 ? 0.6 : i === 2 ? -0.2 : -0.8)
-          .addScaledVector(right, -(i === 1 ? 0.6 : 1))
-          .add(new THREE.Vector3(0, i === 1 ? -0.3 : 0.1, 0));
-        aim(bone, next, p.add(curl));
+        const target = palm.clone().addScaledVector(dir, 0.045 - i * 0.011);
+        aim(bone, next, target);
       }
+    }
+    // большой палец — со стороны, противоположной пальцам
+    const t01 = b.thumb_01_R;
+    const t02 = b.thumb_02_R;
+    const t03 = b.thumb_03_R;
+    if (t01 && t02) {
+      const target = palm.clone().addScaledVector(dir, 0.035);
+      aim(t01, t02, target);
+      if (t03) aim(t02, t03, palm.clone().addScaledVector(dir, -0.02));
+    }
+    this.root.updateMatrixWorld(true);
   }
 }

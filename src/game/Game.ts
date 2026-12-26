@@ -178,7 +178,7 @@ export class Game {
       await new Promise((r) => setTimeout(r, 40));
       const tex = createTextures();
       const flora = createFlora(tex);
-      this.world = buildPois(this.scene, tex);
+      this.world = await buildPois(this.scene, tex);
       this.chunks = new ChunkManager(this.scene, flora, tex);
       this.emit({ progress: 0.1 });
 
@@ -781,8 +781,9 @@ export class Game {
     }
     this.torch.group.position.copy(handPos);
     this.torch.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir);
-    const wrist = handPos.clone().addScaledVector(dir, -0.075).add(new THREE.Vector3(0, -0.02, 0));
-    this.body.update(dt, speed, !third, third, wrist, handPos.clone().addScaledVector(dir, 0.6));
+    // кисть чуть сзади рукояти, внутри обхватывания пальцев
+    const wrist = handPos.clone().addScaledVector(dir, -0.075);
+    this.body.update(dt, speed, !third, third, handPos, wrist, dir);
 
     // батарея и мерцание
     if (this.flashOn && phase === "play") this.battery = Math.max(0, this.battery - dt * 0.2);
