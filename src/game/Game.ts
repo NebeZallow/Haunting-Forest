@@ -771,19 +771,18 @@ export class Game {
       quat = this.handQuat;
       const sway = Math.min(1, speed / 2.6);
       handPos = new THREE.Vector3(
-        0.21 + Math.cos(this.bob) * 0.012 * sway,
-        -0.24 + Math.abs(Math.sin(this.bob)) * 0.016 * sway,
-        -0.45,
+        0.16 + Math.cos(this.bob) * 0.012 * sway,
+        -0.18 + Math.abs(Math.sin(this.bob)) * 0.016 * sway,
+        -0.33,
       )
         .applyQuaternion(quat)
         .add(this.camera.position);
       dir = new THREE.Vector3(-0.035, 0.035, -1).normalize().applyQuaternion(quat);
     }
+    const axis = this.body.update(dt, speed, !third, third, handPos, dir); // handPos → точка в ладони
     this.torch.group.position.copy(handPos);
-    this.torch.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir);
-    // кисть чуть сзади рукояти, внутри обхватывания пальцев
-    const wrist = handPos.clone().addScaledVector(dir, -0.075);
-    this.body.update(dt, speed, !third, third, handPos, wrist, dir);
+    this.torch.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), axis ?? dir);
+    if (third && axis) dir.copy(axis);
 
     // батарея и мерцание
     if (this.flashOn && phase === "play") this.battery = Math.max(0, this.battery - dt * 0.2);
@@ -972,7 +971,7 @@ export class Game {
       w.door.rotation.y += (-1.0 - w.door.rotation.y) * dt * 2;
       if (!this.flags.has("lights")) {
         this.flags.add("lights");
-        this.say("Фары горят. Водительская дверь открыта…", 4);
+        this.say("Фары горят. Машина открыта…", 4);
         this.spike += 0.5;
       }
     }
